@@ -1,0 +1,17 @@
+{
+  "name": "async-order-pipeline",
+  "version": "1.0.0",
+  "private": true,
+  "description": "REST ingestion decoupled from background fulfillment via RabbitMQ",
+  "scripts": {
+    "api": "node src/api.js",
+    "worker": "node src/worker.js",
+    "qa": "node scripts/qa.js"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "amqplib": "^0.10.4",
+    "express": "^4.19.2",
+    "ioredis": "^5.4.1"
+  }
+}

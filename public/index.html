@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Order Pipeline</title>
+<style>
+  :root {
+    --bg: #0f172a; --panel: #1e293b; --panel2: #273449; --text: #e2e8f0; --muted: #94a3b8;
+    --border: #334155; --accent: #6366f1; --accent-h: #818cf8;
+    --queued: #64748b; --processing: #f59e0b; --completed: #22c55e; --failed: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 2rem 1rem 4rem; }
+  header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+  h1 { margin: 0; font-size: 1.6rem; }
+  .sub { color: var(--muted); font-size: .9rem; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: 1.25rem; margin-top: 1.25rem; }
+  .card h2 { margin: 0 0 .9rem; font-size: 1rem; color: var(--muted); font-weight: 600;
+    text-transform: uppercase; letter-spacing: .05em; }
+  form { display: grid; grid-template-columns: 2fr 2fr 1fr; gap: .75rem; }
+  label { display: flex; flex-direction: column; gap: .25rem; font-size: .8rem; color: var(--muted); }
+  label.wide { grid-column: 1 / -1; }
+  input, select { background: var(--bg); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: .6rem .7rem; font: inherit; }
+  input:focus, select:focus { outline: 2px solid var(--accent); border-color: transparent; }
+  .actions { grid-column: 1 / -1; display: flex; gap: .6rem; flex-wrap: wrap; }
+  button { border: 0; border-radius: 8px; padding: .65rem 1.1rem; font: inherit; font-weight: 600;
+    cursor: pointer; color: #fff; background: var(--accent); transition: background .15s, transform .05s; }
+  button:hover { background: var(--accent-h); }
+  button:active { transform: translateY(1px); }
+  button.secondary { background: var(--panel2); border: 1px solid var(--border); }
+  button.secondary:hover { background: var(--border); }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: .75rem; margin-top: 1.25rem; }
+  .stat { background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: .8rem 1rem; border-top: 3px solid var(--c); }
+  .stat b { display: block; font-size: 1.6rem; line-height: 1.2; }
+  .stat span { color: var(--muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; color: var(--muted); font-size: .75rem; text-transform: uppercase;
+    letter-spacing: .05em; padding: .4rem .5rem; }
+  td { padding: .6rem .5rem; border-top: 1px solid var(--border); font-size: .9rem; vertical-align: middle; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--accent-h); }
+  .badge { display: inline-flex; align-items: center; gap: .4rem; padding: .15rem .65rem;
+    border-radius: 999px; font-size: .78rem; font-weight: 600; color: #0f172a; background: var(--c); }
+  .badge.processing::before { content: ""; width: .7rem; height: .7rem; border-radius: 50%;
+    border: 2px solid #0f172a; border-top-color: transparent; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .queued { --c: var(--queued); color: #fff; } .processing { --c: var(--processing); }
+  .completed { --c: var(--completed); } .failed { --c: var(--failed); color: #fff; }
+  .badge.queued { color: #fff; } .badge.failed { color: #fff; }
+  .steps { display: flex; gap: 4px; min-width: 90px; }
+  .steps i { flex: 1; height: 6px; border-radius: 3px; background: var(--border); }
+  .steps i.on { background: var(--c); }
+  .empty { text-align: center; color: var(--muted); padding: 1.5rem 0; }
+  #msg { margin-top: .75rem; color: var(--failed); font-size: .9rem; min-height: 1.2em; }
+  .err { color: var(--failed); font-size: .8rem; }
+  @media (max-width: 640px) {
+    form { grid-template-columns: 1fr; }
+    .stats { grid-template-columns: repeat(2, 1fr); }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Order Pipeline</h1>
+    <div class="sub">REST ingestion &rarr; RabbitMQ &rarr; background worker</div>
+  </header>
+
+  <div class="card">
+    <h2>Place an order</h2>
+    <form id="f">
+      <label>Customer <input id="customer" value="Alice" required></label>
+      <label>SKU <input id="sku" value="SKU-1" required></label>
+      <label>Quantity <input id="qty" type="number" min="1" value="1" required></label>
+      <label class="wide">Behavior
+        <select id="sim">
+          <option value="">Normal</option>
+          <option value="transient">Transient failure (fails once, retried)</option>
+          <option value="permanent">Permanent failure (3 attempts, then dead-letter queue)</option>
+        </select>
+      </label>
+      <div class="actions">
+        <button type="submit">Submit order</button>
+        <button type="button" class="secondary" id="burst">Burst &times;5</button>
+        <button type="button" class="secondary" id="clear">Clear list</button>
+      </div>
+    </form>
+    <div id="msg" role="alert"></div>
+  </div>
+
+  <div class="stats">
+    <div class="stat" style="--c:var(--queued)"><b id="n-queued">0</b><span>Queued</span></div>
+    <div class="stat" style="--c:var(--processing)"><b id="n-processing">0</b><span>Processing</span></div>
+    <div class="stat" style="--c:var(--completed)"><b id="n-completed">0</b><span>Completed</span></div>
+    <div class="stat" style="--c:var(--failed)"><b id="n-failed">0</b><span>Failed (DLQ)</span></div>
+  </div>
+
+  <div class="card">
+    <h2>Jobs</h2>
+    <table>
+      <thead><tr><th>Job</th><th>Customer</th><th>Status</th><th>Progress</th><th>Attempts</th><th>Submit latency</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="empty" id="empty">No jobs yet. Submit an order above.</div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const jobs = new Map();
+const STEP = { queued: 1, processing: 2, completed: 3, failed: 3 };
+
+async function submit() {
+  const body = { customer: $('customer').value, items: [{ sku: $('sku').value, qty: Number($('qty').value) }] };
+  if ($('sim').value) body.simulate = $('sim').value;
+  const t0 = performance.now();
+  try {
+    const r = await fetch('/api/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const ms = Math.round(performance.now() - t0);
+    const j = await r.json();
+    if (r.status !== 202) { $('msg').textContent = 'Rejected (' + r.status + '): ' + JSON.stringify(j); return; }
+    $('msg').textContent = '';
+    jobs.set(j.jobId, { customer: body.customer, status: j.status, attempts: 0, ms });
+    render();
+  } catch (e) {
+    $('msg').textContent = 'Network error: ' + e.message;
+  }
+}
+
+function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+function render() {
+  const counts = { queued: 0, processing: 0, completed: 0, failed: 0 };
+  for (const j of jobs.values()) counts[j.status] = (counts[j.status] || 0) + 1;
+  for (const k in counts) $('n-' + k).textContent = counts[k];
+  $('empty').style.display = jobs.size ? 'none' : 'block';
+  $('rows').innerHTML = [...jobs].reverse().map(([id, j]) => {
+    const n = STEP[j.status] || 1;
+    const steps = [1, 2, 3].map((i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join('');
+    return `<tr>
+      <td><code>${esc(id.slice(0, 8))}</code></td>
+      <td>${esc(j.customer)}</td>
+      <td><span class="badge ${esc(j.status)}">${esc(j.status)}</span></td>
+      <td><div class="steps ${esc(j.status)}">${steps}</div></td>
+      <td>${esc(j.attempts)}</td>
+      <td>${j.ms} ms</td>
+    </tr>`;
+  }).join('');
+}
+
+$('f').addEventListener('submit', (e) => { e.preventDefault(); submit(); });
+$('burst').addEventListener('click', () => { for (let i = 0; i < 5; i++) submit(); });
+$('clear').addEventListener('click', () => { jobs.clear(); render(); });
+
+setInterval(async () => {
+  for (const [id, j] of jobs) {
+    if (j.status === 'completed' || j.status === 'failed') continue;
+    try {
+      const r = await fetch('/api/jobs/' + id);
+      if (r.ok) { const d = await r.json(); j.status = d.status; j.attempts = d.attempts; }
+    } catch { /* API briefly unreachable; retry next tick */ }
+  }
+  render();
+}, 1000);
+render();
+</script>
+</body>
+</html>

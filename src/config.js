@@ -1,0 +1,16 @@
+module.exports = {
+  amqpUrl: process.env.AMQP_URL || 'amqp://guest:guest@localhost:5672',
+  redisUrl: process.env.REDIS_URL || 'redis://localhost:6379',
+  port: Number(process.env.PORT || 3000),
+  exchange: 'orders.x',
+  queue: 'orders.fulfillment',
+  routingKey: 'order.placed',
+  dlx: 'orders.dlx',
+  dlq: 'orders.fulfillment.dlq',
+  prefetch: Number(process.env.PREFETCH || 1),
+  maxAttempts: Number(process.env.MAX_ATTEMPTS || 3),
+  workMinMs: Number(process.env.WORK_MIN_MS || 3000),
+  workMaxMs: Number(process.env.WORK_MAX_MS || 5000),
+  retryDelayMs: Number(process.env.RETRY_DELAY_MS || 1000),
+  statusTtlSec: 60 * 60 * 24,
+};
